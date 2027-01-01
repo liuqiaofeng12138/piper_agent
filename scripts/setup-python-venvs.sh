@@ -24,6 +24,7 @@ declare -A EXTRAS=(
   [general_agent]="llm"
   [rag_agent]="dev"
   [paper_agent]="dev"
+  [web_crawler_agent]="dev"
   [word2ppt_agent]="dev"
   [enterprise_agent]="dev"
 )

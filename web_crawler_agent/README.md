@@ -1,4 +1,4 @@
-# paper_agent
+# web_crawler_agent（Python 包：paper_agent）
 
 学术论文搜索子 Agent：网关路由到 `paper_search` Worker，经 **LangGraph** 解析意图并 **联网检索 arXiv**，再由大模型流式汇总展示。
 
@@ -11,8 +11,8 @@
 ## 本地运行 Worker
 
 ```powershell
-cd paper_agent
-..\.venv\Scripts\python.exe -m paper_agent.workers.paper_search --config ..\deploy\config\local.yaml
+cd web_crawler_agent
+.\.venv\Scripts\python.exe -m paper_agent.workers.paper_search --config ..\deploy\config\local.yaml
 ```
 
 推荐通过 `piper-serve` 一键拉起（需在 `deploy/config/local.yaml` 的 `agents` 中启用 `paper_search`）。
@@ -38,6 +38,6 @@ paper_search:
 ## 测试
 
 ```powershell
-cd paper_agent
+cd web_crawler_agent
 .\.venv\Scripts\python.exe -m pytest tests/
 ```

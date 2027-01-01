@@ -190,7 +190,7 @@ function Resolve-ConfigPath([string]$Path) {
 }
 
 # 从 local.yaml 的 agents[].module 推断各 Agent 独占的 Python 项目目录
-# （与 gateway/internal/config/python_project.go 的规则一致：piper_agent -> general_agent）
+# （与 gateway/internal/config/python_project.go 的默认推断规则一致）
 function Get-AgentPythonProjects([string]$ConfigPath) {
     $projects = @()
     if (-not (Test-Path -LiteralPath $ConfigPath)) { return $projects }
@@ -200,6 +200,11 @@ function Get-AgentPythonProjects([string]$ConfigPath) {
         $module = $m.Groups[1].Value
         $top = ($module -split '\.')[0]
         if ($top -eq "piper_agent") { $top = "general_agent" }
+        if ($top -eq "paper_agent" -and
+            -not (Test-Path -LiteralPath (Join-Path $Root "paper_agent\pyproject.toml")) -and
+            (Test-Path -LiteralPath (Join-Path $Root "web_crawler_agent\pyproject.toml"))) {
+            $top = "web_crawler_agent"
+        }
         if ($projects -notcontains $top) { $projects += $top }
     }
     return $projects

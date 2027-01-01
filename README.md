@@ -20,7 +20,7 @@
 | [gateway/internal/crawlerharness/](gateway/internal/crawlerharness/) | Go | Web 采集 Harness（内嵌于 `piper-serve`，直连 Runtime） |
 | [general_agent/](general_agent/) | Python | 平台通用子 Agent Workers（`general_chat` 等，包名 `piper_agent`） |
 | [rag_agent/](rag_agent/) | Python | 文档 RAG 子 Agent（`doc_rag`，LangGraph） |
-| [paper_agent/](paper_agent/) | Python | 学术论文检索子 Agent（`paper_search`，arXiv + LangGraph） |
+| [web_crawler_agent/](web_crawler_agent/) | Python | 学术论文检索子 Agent（`paper_search`，arXiv + LangGraph） |
 | [nl2sql_agent/](nl2sql_agent/) | Python | 半导体 NL2SQL（模版化 SQL + PostgreSQL + 前端图表） |
 | [gateway/](gateway/) | Go | Web API 网关（SSE 对话、会话，Phase W1+） |
 | [web/](web/) | Vue + TS | 对话前端 |

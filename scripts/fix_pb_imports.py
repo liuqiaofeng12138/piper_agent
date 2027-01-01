@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGETS = [
     (ROOT / "general_agent" / "src" / "piper_agent" / "pb", "piper_agent"),
     (ROOT / "rag_agent" / "src" / "rag_agent" / "pb", "rag_agent"),
-    (ROOT / "paper_agent" / "src" / "paper_agent" / "pb", "paper_agent"),
+    (ROOT / "web_crawler_agent" / "src" / "paper_agent" / "pb", "paper_agent"),
     (ROOT / "word2ppt_agent" / "src" / "word2ppt_agent" / "pb", "word2ppt_agent"),
     (ROOT / "nl2sql_agent" / "src" / "nl2sql_agent" / "pb", "nl2sql_agent"),
 ]

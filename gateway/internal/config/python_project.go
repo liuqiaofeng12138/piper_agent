@@ -8,7 +8,7 @@ import (
 )
 
 // PythonProjectDir 返回该 Agent 独占的 Python 项目目录名（与仓库根下含 pyproject.toml 的文件夹对应）。
-// 可通过 agents[].python_project 显式覆盖；否则从 module 首段推断（piper_agent → general_agent）。
+// 可通过 agents[].python_project 显式覆盖；否则从 module 首段推断，兼容包名与目录名不同的项目。
 func (a AgentSpec) PythonProjectDir(repoRoot string) (string, error) {
 	if p := strings.TrimSpace(a.PythonProject); p != "" {
 		if err := validatePythonProject(repoRoot, p); err != nil {
@@ -27,6 +27,13 @@ func (a AgentSpec) PythonProjectDir(repoRoot string) (string, error) {
 			return "", fmt.Errorf("agent %q: %w", a.ID, err)
 		}
 		return dir, nil
+	}
+	// 论文检索项目迁移了目录，但保留 paper_agent 包名；旧目录仍可用。
+	if top == "paper_agent" && validatePythonProject(repoRoot, top) != nil {
+		const dir = "web_crawler_agent"
+		if validatePythonProject(repoRoot, dir) == nil {
+			return dir, nil
+		}
 	}
 	if err := validatePythonProject(repoRoot, top); err != nil {
 		return "", fmt.Errorf(

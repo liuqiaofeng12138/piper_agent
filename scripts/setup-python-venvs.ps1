@@ -7,6 +7,7 @@ $ExtrasByDir = @{
     "general_agent"     = "llm"
     "rag_agent"         = "dev"
     "paper_agent"       = "dev"
+    "web_crawler_agent" = "dev"
     "word2ppt_agent"    = "dev"
     "enterprise_agent"  = "dev"
     "nl2sql_agent"      = "dev"

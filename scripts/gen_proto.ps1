@@ -7,7 +7,7 @@ $RuntimeOut = Join-Path $Root "runtime"
 $GatewayOut = Join-Path $Root "gateway"
 $AgentsPB = Join-Path $Root "general_agent\src\piper_agent\pb"
 $RagPB = Join-Path $Root "rag_agent\src\rag_agent\pb"
-$PaperPB = Join-Path $Root "paper_agent\src\paper_agent\pb"
+$PaperPB = Join-Path $Root "web_crawler_agent\src\paper_agent\pb"
 $Word2PPTPB = Join-Path $Root "word2ppt_agent\src\word2ppt_agent\pb"
 $NL2SQLPB = Join-Path $Root "nl2sql_agent\src\nl2sql_agent\pb"
 
