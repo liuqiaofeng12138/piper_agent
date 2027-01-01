@@ -1,5 +1,7 @@
 # Piper Agent Web 系统设计方案
 
+> 历史设计。当前实现仅保留进程内 Go 网页采集 Agent；Python Worker、意图路由和其他 Agent 已移除。运行方式见 [README](README.md)。
+
 本文档描述如何将当前 **CLI 对话式 Agent**（`piper-agent chat`）演进为类似 DeepSeek / OpenAI 网页版的 **前后端 Web 服务**：用户在前端提问，后端完成意图识别、子 Agent 路由、任务执行与流式结果回传。
 
 与仓库内 [docs/TRANSFORMATION_PLAN.md](docs/TRANSFORMATION_PLAN.md) 的关系：改造方案已定义 **Python Harness + Go Runtime（gRPC）** 的采集执行链路；本方案在其之上增加 **Web 网关层、会话 API、多子 Agent 路由** 与 **Vue 前端**，不改变 Runtime 与 `engine/` 的核心职责。

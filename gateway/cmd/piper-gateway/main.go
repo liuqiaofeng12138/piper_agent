@@ -23,7 +23,7 @@ func main() {
 
 	abs, _ := filepath.Abs(*configPath)
 	repoRoot := bootstrap.RepoRoot(abs)
-	if err := app.StartHTTP(cfg, *listen, nil, abs, repoRoot); err != nil {
+	if err := app.StartHTTP(cfg, *listen, abs, repoRoot); err != nil {
 		log.Fatal(err)
 	}
 }

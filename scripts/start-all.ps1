@@ -1,31 +1,24 @@
 ﻿<#
 .SYNOPSIS
-    Piper Agent 一键启动：后端（piper-serve：内嵌 Runtime + Go web_crawler + 全部 Python Worker + HTTP 网关）+ Web 前端。
+    Piper Agent 一键启动：后端（piper-serve：内嵌 Runtime + Go web_crawler + HTTP 网关）+ Web 前端。
 
 .DESCRIPTION
     按顺序执行：
-      1. 环境自检（go / node / npm / 配置文件 / 各 Agent 的 .venv）
-      2. 按需启动 NL2SQL 依赖容器（PostgreSQL，可用 -SkipDocker 跳过）
-      3. 增量构建并启动 piper-serve 后端（:8080 网关 + :50051 Runtime）
-      4. 等待网关 /api/v1/health 就绪
-      5. 按需 npm install 并启动 Vite 前端（:5173）
-      6. 打开浏览器
+      1. 环境自检（go / node / npm / 配置文件）
+      2. 增量构建并启动 piper-serve 后端（:8080 网关 + 内嵌 Runtime）
+      3. 等待网关 /api/v1/health 就绪
+      4. 按需 npm install 并启动 Vite 前端（:5173）
+      5. 打开浏览器
     前台模式下按 Ctrl+C 即可停止本次启动的全部进程。
 
 .PARAMETER Config
     统一配置文件，默认 deploy/config/local.yaml（不存在时自动从 .example 复制）。
-
-.PARAMETER SkipDocker
-    不启动 NL2SQL 的 PostgreSQL 容器。
 
 .PARAMETER SkipBackend
     不启动后端（仅前端，适合后端已在别处运行）。
 
 .PARAMETER SkipWeb
     不启动前端（仅后端）。
-
-.PARAMETER SkipVenvSetup
-    缺少 .venv 时直接报错，不自动执行 setup-python-venvs.ps1。
 
 .PARAMETER Rebuild
     强制重新编译 piper-serve（默认按源码时间戳增量构建）。
@@ -43,7 +36,7 @@
     powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1 -SkipDocker -NoBrowser
+    powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1 -NoBrowser
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1 -Detach
@@ -51,10 +44,8 @@
 [CmdletBinding()]
 param(
     [string]$Config = "",
-    [switch]$SkipDocker,
     [switch]$SkipBackend,
     [switch]$SkipWeb,
-    [switch]$SkipVenvSetup,
     [switch]$Rebuild,
     [switch]$NoBrowser,
     [switch]$Detach,
@@ -119,7 +110,7 @@ function Stop-ProcessTree([int]$ProcessId) {
     try {
         $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
         if (-not $p) { return }
-        # /T 连同 Python Worker 子进程一起结束
+        # /T 连同子进程一起结束
         & taskkill.exe /PID $ProcessId /T /F 1>$null 2>$null
     } catch {
         # 忽略：进程可能已退出
@@ -189,27 +180,6 @@ function Resolve-ConfigPath([string]$Path) {
     return (Join-Path $Root $Path)
 }
 
-# 从 local.yaml 的 agents[].module 推断各 Agent 独占的 Python 项目目录
-# （与 gateway/internal/config/python_project.go 的默认推断规则一致）
-function Get-AgentPythonProjects([string]$ConfigPath) {
-    $projects = @()
-    if (-not (Test-Path -LiteralPath $ConfigPath)) { return $projects }
-    $text = Get-Content -LiteralPath $ConfigPath -Raw
-    $moduleMatches = [regex]::Matches($text, '(?m)^\s*module:\s*["'']?([A-Za-z0-9_.]+)')
-    foreach ($m in $moduleMatches) {
-        $module = $m.Groups[1].Value
-        $top = ($module -split '\.')[0]
-        if ($top -eq "piper_agent") { $top = "general_agent" }
-        if ($top -eq "paper_agent" -and
-            -not (Test-Path -LiteralPath (Join-Path $Root "paper_agent\pyproject.toml")) -and
-            (Test-Path -LiteralPath (Join-Path $Root "web_crawler_agent\pyproject.toml"))) {
-            $top = "web_crawler_agent"
-        }
-        if ($projects -notcontains $top) { $projects += $top }
-    }
-    return $projects
-}
-
 function Get-NewestSourceTime([string[]]$Dirs) {
     $newest = [datetime]::MinValue
     foreach ($dir in $Dirs) {
@@ -273,60 +243,7 @@ try {
     }
     Write-Ok "配置 $Config"
 
-    if (-not $SkipBackend) {
-        $projects = Get-AgentPythonProjects $Config
-        $missing = @()
-        foreach ($proj in $projects) {
-            $projDir = Join-Path $Root $proj
-            if (-not (Test-Path -LiteralPath (Join-Path $projDir "pyproject.toml"))) {
-                Write-Warn "$proj 目录不存在或缺少 pyproject.toml，跳过（对应 Agent 将启动失败）"
-                continue
-            }
-            $venvPy = Join-Path $projDir ".venv\Scripts\python.exe"
-            if (-not (Test-Path -LiteralPath $venvPy)) {
-                $venvPy = Join-Path $projDir ".venv\bin\python"
-            }
-            if (-not (Test-Path -LiteralPath $venvPy)) { $missing += $proj }
-        }
-
-        if ($missing.Count -gt 0) {
-            if ($SkipVenvSetup) {
-                throw "以下项目缺少 .venv：$($missing -join ', ')。请先执行 scripts\setup-python-venvs.ps1"
-            }
-            Write-Warn "以下项目缺少 .venv：$($missing -join ', ')"
-            Write-Host "    正在执行 scripts\setup-python-venvs.ps1（首次可能需要数分钟）..." -ForegroundColor Yellow
-            & (Join-Path $PSScriptRoot "setup-python-venvs.ps1")
-            if ($LASTEXITCODE -ne 0) { throw "setup-python-venvs.ps1 执行失败（exit $LASTEXITCODE）" }
-            Write-Ok "Python 虚拟环境就绪"
-        } else {
-            Write-Ok "Python 虚拟环境就绪（$($projects -join ', ')）"
-        }
-    }
-
-    # ------------------------------------------------------------ 2. 依赖容器
-    if (-not $SkipDocker) {
-        Write-Step "检查 NL2SQL 依赖容器（PostgreSQL :5433）"
-        if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-            Write-Warn "未找到 docker，跳过（半导体 NL2SQL Agent 将无法查数）"
-        } else {
-            $running = (& docker ps --filter "name=piper-semi-nl2sql-db" --format "{{.Names}}" 2>$null)
-            if ($running -match "piper-semi-nl2sql-db") {
-                Write-Ok "piper-semi-nl2sql-db 已在运行"
-            } else {
-                Write-Host "    正在启动 nl2sql_agent/docker/docker-compose.yml ..." -ForegroundColor DarkGray
-                Push-Location (Join-Path $Root "nl2sql_agent\docker")
-                try {
-                    & docker compose up -d
-                    if ($LASTEXITCODE -ne 0) { throw "docker compose up -d 失败（exit $LASTEXITCODE）" }
-                } finally {
-                    Pop-Location
-                }
-                Write-Ok "PostgreSQL 容器已启动"
-            }
-        }
-    }
-
-    # ------------------------------------------------------------ 3. 后端
+    # ------------------------------------------------------------ 2. 后端
     $backendProc = $null
     if ($SkipBackend) {
         Write-Step "跳过后端启动（-SkipBackend）"
@@ -377,7 +294,7 @@ try {
         $script:StartedProcesses += $backendProc.Id
         Write-Ok "后端 PID $($backendProc.Id)，日志 $BackendLog"
 
-        Write-Host "    等待网关 http://127.0.0.1:$GatewayPort/api/v1/health 就绪（各 Python Worker 逐个拉起，最长 $TimeoutSeconds 秒）..." -ForegroundColor DarkGray
+        Write-Host "    等待网关 http://127.0.0.1:$GatewayPort/api/v1/health 就绪（最长 $TimeoutSeconds 秒）..." -ForegroundColor DarkGray
         $ok = $false
         $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
         while ((Get-Date) -lt $deadline) {
@@ -410,14 +327,14 @@ try {
             if ($healthObj.status -and $healthObj.status -ne "ok") {
                 Write-Warn "网关健康状态：$($healthObj.status)（部分 Agent Worker 未就绪，详见日志）"
             } else {
-                Write-Ok "全部 Agent Worker 就绪"
+                Write-Ok "网页采集 Worker 就绪"
             }
         } catch {
             # 健康详情不影响启动
         }
     }
 
-    # ------------------------------------------------------------ 4. 前端
+    # ------------------------------------------------------------ 3. 前端
     $webProc = $null
     if ($SkipWeb) {
         Write-Step "跳过前端启动（-SkipWeb）"
@@ -459,7 +376,7 @@ try {
         Write-Ok "前端就绪 http://localhost:$WebPort"
     }
 
-    # ------------------------------------------------------------ 5. 记录 PID
+    # ------------------------------------------------------------ 4. 记录 PID
     $pidData = @{
         started_at = (Get-Date).ToString("s")
         root       = $Root
@@ -469,7 +386,7 @@ try {
     }
     $pidData | ConvertTo-Json | Set-Content -LiteralPath $PidFile -Encoding UTF8
 
-    # ------------------------------------------------------------ 6. 汇总
+    # ------------------------------------------------------------ 5. 汇总
     Write-Host ""
     Write-Host "----------------------------------------------------------------" -ForegroundColor Green
     Write-Host " Piper Agent 已启动" -ForegroundColor Green
@@ -479,7 +396,7 @@ try {
     }
     if (-not $SkipBackend) {
         Write-Host "  网关 API : http://127.0.0.1:$GatewayPort/api/v1" -ForegroundColor White
-        Write-Host "  Runtime  : 127.0.0.1:50051" -ForegroundColor White
+        Write-Host "  Runtime  : 内嵌于 piper-serve" -ForegroundColor White
     }
     Write-Host "  日志目录 : $LogDir" -ForegroundColor DarkGray
     Write-Host "  停止服务 : powershell -File scripts\stop-all.ps1" -ForegroundColor DarkGray

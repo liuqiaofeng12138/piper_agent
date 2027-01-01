@@ -1,6 +1,6 @@
 # proto
 
-gRPC 与 protobuf 契约层，**Harness（Python）与 Runtime（Go）的唯一跨语言 API**。
+Runtime gRPC 和 Go 网页采集 Worker 复用的 protobuf 消息定义。网关与内嵌采集 Worker 在进程内调用，不需要启动 Agent gRPC 服务。
 
 ## 建议布局
 
@@ -20,8 +20,7 @@ proto/
 
 ## 生成代码
 
-- Go：`scripts/gen_proto_go.sh` → `runtime/pkg/pb/`
-- Python：`scripts/gen_proto.ps1` → `web_crawler_agent/src/web_crawler_agent/pb/`（全部 proto）与 `general_agent/src/piper_agent/pb/`（仅 `agent/v1`），随后自动运行 `scripts/fix_pb_imports.py` 修正 `web_crawler_agent.pb.*` / `piper_agent.pb.*` 导入
+- Go：`scripts/gen_proto.ps1` → `runtime/pkg/pb/` 和 `gateway/pkg/pb/`
 
 ## 约定
 

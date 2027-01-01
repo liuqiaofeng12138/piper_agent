@@ -1,6 +1,6 @@
-# Piper Agent Web（Phase W2）
+# Piper Agent Web
 
-Vue 3 + TypeScript 对话界面，风格参考 DeepSeek 网页版。
+Vue 3 + TypeScript 网页采集对话界面。
 
 ## 开发
 
@@ -24,3 +24,4 @@ Vue 3 + TypeScript 对话界面，风格参考 DeepSeek 网页版。
 ## 环境变量
 
 - `VITE_API_BASE`：默认 `/api/v1`
+- `VITE_PROXY_TARGET`：Vite 开发代理的后端地址，默认 `http://127.0.0.1:8080`。

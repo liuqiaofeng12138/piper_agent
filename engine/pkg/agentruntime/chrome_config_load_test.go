@@ -11,21 +11,26 @@ import (
 	"piper_go/internal/config"
 )
 
-func TestLoadChromeFromUnifiedLocalYAML(t *testing.T) {
+func TestLoadChromeFromUnifiedConfigExample(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	cfgPath := filepath.Join(root, "deploy", "config", "local.yaml")
+	cfgPath := filepath.Join(root, "deploy", "config", "local.yaml.example")
 	b, err := os.ReadFile(cfgPath)
 	if err != nil {
-		t.Skip(cfgPath)
+		t.Fatal(err)
 	}
 	var doc map[string]any
 	if err := yaml.Unmarshal(b, &doc); err != nil {
 		t.Fatal(err)
 	}
-	engine, ok := doc["engine"]
+	engine, ok := doc["engine"].(map[string]any)
 	if !ok {
 		t.Fatal("no engine")
 	}
+	chrome, ok := engine["Chrome"].(map[string]any)
+	if !ok {
+		t.Fatal("no Chrome config")
+	}
+	chrome["manualLoginWaitSeconds"] = 120
 	engineYAML, err := yaml.Marshal(engine)
 	if err != nil {
 		t.Fatal(err)

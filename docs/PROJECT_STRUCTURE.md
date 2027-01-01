@@ -1,5 +1,7 @@
 # 项目结构说明
 
+> 下文是历史布局。当前网页采集入口为 `gateway/internal/crawlerworker/`，采集逻辑位于 `gateway/internal/crawlerharness/`，其余 Agent 目录已删除。当前结构见 [README](../README.md)。
+
 与 [TRANSFORMATION_PLAN.md](TRANSFORMATION_PLAN.md) 配套，便于快速定位模块。
 
 ```

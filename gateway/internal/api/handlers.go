@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -17,20 +16,18 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	agentv1 "piper_agent/gateway/pkg/pb/agent/v1"
 	"piper_agent/gateway/internal/agentclient"
 	"piper_agent/gateway/internal/auth"
 	"piper_agent/gateway/internal/config"
-	"piper_agent/gateway/internal/router"
 	"piper_agent/gateway/internal/run"
 	"piper_agent/gateway/internal/session"
+	agentv1 "piper_agent/gateway/pkg/pb/agent/v1"
 )
 
 type Deps struct {
 	Store        session.Store
 	Config       *config.Config
-	Router       *router.Engine
-	Workers      *agentclient.Pool
+	Worker       agentclient.Worker
 	Runs         *run.Registry
 	ArtifactsDir string
 	Auth         *auth.Service
@@ -66,29 +63,26 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/artifacts/{id}", s.downloadArtifact)
 }
 
+func (s *Server) crawlerStatus(ctx context.Context) (bool, string) {
+	if s.deps.Worker == nil {
+		return false, "web crawler unavailable"
+	}
+	if err := s.deps.Worker.Health(ctx); err != nil {
+		return false, err.Error()
+	}
+	return true, ""
+}
+
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	checks := map[string]any{}
+	ok, workerError := s.crawlerStatus(r.Context())
 	overall := "ok"
-	for _, a := range s.deps.Config.EnabledAgents() {
-		workerErr := ""
-		workerOK := false
-		if err := s.deps.Workers.Health(r.Context(), a.ID); err != nil {
-			workerErr = err.Error()
-			overall = "degraded"
-		} else {
-			workerOK = true
-		}
-		checks[a.ID+"_worker"] = map[string]any{"ok": workerOK, "address": a.Address, "error": workerErr}
+	if !ok {
+		overall = "degraded"
 	}
-	runtimeOK := s.deps.Config.WebCrawlerEnabled() && s.deps.Workers.Get("web_crawler") != nil
-	runtimeNote := "embedded"
-	if !runtimeOK && s.deps.Config.RuntimeAddress != "" {
-		if err := tcpReachable(s.deps.Config.RuntimeAddress, 2*time.Second); err == nil {
-			runtimeOK = true
-			runtimeNote = "grpc " + s.deps.Config.RuntimeAddress
-		}
+	checks := map[string]any{
+		config.WebCrawlerID + "_worker": map[string]any{"ok": ok, "address": "", "error": workerError},
+		"runtime":                       map[string]any{"ok": s.deps.Worker != nil, "mode": "embedded"},
 	}
-	checks["runtime"] = map[string]any{"ok": runtimeOK, "mode": runtimeNote}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":  overall,
 		"service": "piper-gateway",
@@ -97,31 +91,13 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func tcpReachable(addr string, timeout time.Duration) error {
-	conn, err := net.DialTimeout("tcp", addr, timeout)
-	if err != nil {
-		return err
-	}
-	return conn.Close()
-}
-
 func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
-	agents := make([]agentInfo, 0, len(s.deps.Config.Agents))
-	for _, a := range s.deps.Config.Agents {
-		healthy := false
-		if a.Enabled {
-			healthy = s.deps.Workers.Health(r.Context(), a.ID) == nil
-		}
-		agents = append(agents, agentInfo{
-			ID:          a.ID,
-			DisplayName: a.DisplayName,
-			Description: a.Description,
-			Enabled:     a.Enabled,
-			Healthy:     healthy,
-			Address:     a.Address,
-		})
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents})
+	healthy, _ := s.crawlerStatus(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"agents": []agentInfo{{
+		ID: config.WebCrawlerID, DisplayName: "网页采集",
+		Description: "自然语言描述网页抓取与数据采集任务",
+		Enabled:     true, Healthy: healthy,
+	}}})
 }
 
 func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) {
@@ -166,19 +142,27 @@ func (s *Server) deleteConversation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) chatCompletions(w http.ResponseWriter, r *http.Request) {
-	parsed, err := parseChatRequest(r, s.deps.Config.MaxUploadBodyBytes)
+	if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/") {
+		http.Error(w, "file uploads are not supported by the web crawler", http.StatusUnsupportedMediaType)
+		return
+	}
+	req, err := parseChatRequest(r)
 	if err != nil {
 		http.Error(w, "invalid request: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	req := parsed.Request
 	req.Message = strings.TrimSpace(req.Message)
-	docCount := len(parsed.Documents)
-	if req.Message == "" && docCount == 0 {
-		http.Error(w, "message or files required", http.StatusBadRequest)
+	if req.Message == "" {
+		http.Error(w, "message required", http.StatusBadRequest)
 		return
 	}
 
+	worker := s.deps.Worker
+	if worker == nil {
+		http.Error(w, "web crawler unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	const agentID = config.WebCrawlerID
 	userID := requestUserID(r)
 	convID := req.ConversationID
 	if convID == "" {
@@ -189,42 +173,11 @@ func (s *Server) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userDisplay := req.Message
-	if docCount > 0 {
-		names := make([]string, 0, docCount)
-		for _, d := range parsed.Documents {
-			if d.Filename != "" {
-				names = append(names, d.Filename)
-			}
-		}
-		if len(names) > 0 {
-			userDisplay = strings.TrimSpace(req.Message + "\n\n[附件: " + strings.Join(names, ", ") + "]")
-		}
-	}
-	_, _ = s.deps.Store.AppendMessage(convID, userID, session.RoleUser, userDisplay)
+	_, _ = s.deps.Store.AppendMessage(convID, userID, session.RoleUser, req.Message)
 
 	runID := "r_" + uuid.NewString()
 	traceID := traceIDFromContext(r.Context())
-	agentID, routeReason := resolveChatAgent(
-		r.Context(),
-		s.deps.Store,
-		s.deps.Config,
-		s.deps.Router,
-		userID,
-		convID,
-		req.Message,
-		docCount,
-	)
-
-	log.Printf("[chat] start trace=%s conv=%s run=%s agent=%s route=%q msg_len=%d",
-		traceID, convID, runID, agentID, routeReason, len(req.Message))
-
-	worker := s.deps.Workers.Get(agentID)
-	if agentID == "" || worker == nil {
-		http.Error(w, "no agent available for this request", http.StatusServiceUnavailable)
-		return
-	}
-
+	log.Printf("[chat] start trace=%s conv=%s run=%s agent=%s msg_len=%d", traceID, convID, runID, agentID, len(req.Message))
 	timeout := time.Duration(s.deps.Config.ChatTimeoutSeconds) * time.Second
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
@@ -241,7 +194,6 @@ func (s *Server) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		RunId:          runID,
 		AgentId:        agentID,
 		UserMessage:    req.Message,
-		Documents:      parsed.Documents,
 	}
 
 	if !req.Stream {
@@ -316,7 +268,7 @@ func (s *Server) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		if ev.Type == "artifact.ready" && ev.ToolDetail != "" {
 			fn := ev.Message
 			if fn == "" {
-				fn = "presentation.pptx"
+				fn = "download"
 			}
 			payload["artifact_id"] = ev.ToolDetail
 			payload["artifact_filename"] = fn
@@ -406,7 +358,7 @@ func NewHandler(deps *Deps) http.Handler {
 	mux := http.NewServeMux()
 	srv.Register(mux)
 	var h http.Handler = mux
-	h = withMaxBody(deps.Config.MaxRequestBodyBytes, deps.Config.MaxUploadBodyBytes, h)
+	h = withMaxBody(deps.Config.MaxRequestBodyBytes, h)
 	h = withRateLimit(deps.Config.RateLimitPerMinute, h)
 	h = withTraceID(h)
 	h = withCORS(h)

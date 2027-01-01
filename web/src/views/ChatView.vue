@@ -56,8 +56,8 @@ watch(
   },
 )
 
-async function onSend(text: string, files?: File[]) {
-  await store.sendMessage(text, files)
+async function onSend(text: string) {
+  await store.sendMessage(text)
 }
 
 function onSuggestion(text: string) {
@@ -84,9 +84,9 @@ function onSuggestion(text: string) {
         <div class="welcome-logo">
           <img src="/favicon.svg" alt="" width="48" height="48" />
         </div>
-        <h2>我是 Piper Agent，有什么可以帮您？</h2>
+        <h2>需要采集哪些网页数据？</h2>
         <p class="sub">
-          可描述采集需求；上传 PDF/Word 可文档问答；上传文件并说明「生成 PPT」可自动走文档转 PPT Agent 并下载演示文稿。
+          告诉我网页地址、要提取的字段和采集范围，也可以先查看已有采集模版。
         </p>
         <div class="chips">
           <button

@@ -24,13 +24,10 @@ func TestLoginAndProtectedAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps := &Deps{
-		Store: session.NewMemoryStore(),
-		Config: &config.Config{
-			Classifier: config.ClassifierConfig{Mode: "rule"},
-			Agents:     []config.AgentSpec{{ID: "general_chat", Enabled: true, Default: true}},
-		},
-		Runs: run.NewRegistry(),
-		Auth: authSvc,
+		Store:  session.NewMemoryStore(),
+		Config: &config.Config{},
+		Runs:   run.NewRegistry(),
+		Auth:   authSvc,
 	}
 	h := NewHandler(deps)
 
