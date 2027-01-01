@@ -75,6 +75,9 @@ func LoadConfig(configPath, repoRoot string) Config {
 		if v, ok := intFrom(har["max_runs_per_session"]); ok {
 			cfg.Harness.MaxRunsPerSession = v
 		}
+		if v, ok := har["auto_save_templates"].(bool); ok {
+			cfg.Harness.AutoSaveTemplates = v
+		}
 	}
 	return cfg
 }

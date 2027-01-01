@@ -41,11 +41,19 @@ func NewLoop(cfg Config, reg *Registry, session *Session) (*Loop, error) {
 
 type Event map[string]any
 
-func (l *Loop) RunTurnIter(ctx context.Context, userText string, cancel func() bool) []Event {
-	var out []Event
+// RunTurnIter runs one user turn, invoking emit after each event (for SSE streaming).
+func (l *Loop) RunTurnIter(ctx context.Context, userText string, cancel func() bool, emit func(Event) error) error {
+	push := func(ev Event) error {
+		if emit == nil {
+			return nil
+		}
+		return emit(ev)
+	}
 	l.session.Messages = append(l.session.Messages, map[string]any{"role": "user", "content": userText})
 	system := l.systemPrompt()
-	out = append(out, Event{"type": "run.started", "message": "agent loop started"})
+	if err := push(Event{"type": "run.started", "message": "agent loop started"}); err != nil {
+		return err
+	}
 
 	tools := make([]openai.Tool, 0)
 	for _, raw := range OpenAITools() {
@@ -72,8 +80,8 @@ func (l *Loop) RunTurnIter(ctx context.Context, userText string, cancel func() b
 
 	for step := 0; step < l.cfg.Harness.MaxSteps; step++ {
 		if cancel != nil && cancel() {
-			out = append(out, Event{"type": "run.cancelled", "message": "用户取消"})
-			return out
+			_ = push(Event{"type": "run.cancelled", "message": "用户取消"})
+			return nil
 		}
 		msgs := []openai.ChatCompletionMessage{
 			{Role: openai.ChatMessageRoleSystem, Content: system},
@@ -101,18 +109,19 @@ func (l *Loop) RunTurnIter(ctx context.Context, userText string, cancel func() b
 			msgs = append(msgs, msg)
 		}
 
+		_ = push(Event{"type": "run.progress", "message": fmt.Sprintf("正在调用模型规划第 %d 步…", step+1)})
 		resp, err := l.llm.CreateChatCompletion(ctx, openai.ChatCompletionRequest{
 			Model:    l.model,
 			Messages: msgs,
 			Tools:    tools,
 		})
 		if err != nil {
-			out = append(out, Event{"type": "error", "message": err.Error()})
-			return out
+			_ = push(Event{"type": "error", "message": err.Error()})
+			return err
 		}
 		if len(resp.Choices) == 0 {
-			out = append(out, Event{"type": "error", "message": "empty llm response"})
-			return out
+			_ = push(Event{"type": "error", "message": "empty llm response"})
+			return nil
 		}
 		choice := resp.Choices[0].Message
 		assistant := map[string]any{"role": "assistant", "content": choice.Content}
@@ -135,10 +144,12 @@ func (l *Loop) RunTurnIter(ctx context.Context, userText string, cancel func() b
 		if text := strings.TrimSpace(choice.Content); text != "" {
 			for _, piece := range chunkText(text, 8) {
 				if cancel != nil && cancel() {
-					out = append(out, Event{"type": "run.cancelled", "message": "用户取消"})
-					return out
+					_ = push(Event{"type": "run.cancelled", "message": "用户取消"})
+					return nil
 				}
-				out = append(out, Event{"type": "message.delta", "delta": piece})
+				if err := push(Event{"type": "message.delta", "delta": piece}); err != nil {
+					return err
+				}
 			}
 		}
 
@@ -147,29 +158,33 @@ func (l *Loop) RunTurnIter(ctx context.Context, userText string, cancel func() b
 			if final == "" {
 				final = "(empty response)"
 			}
-			out = append(out, Event{"type": "message.done", "content": final})
-			return out
+			_ = push(Event{"type": "message.done", "content": final})
+			return nil
 		}
 
 		for _, tc := range choice.ToolCalls {
 			if cancel != nil && cancel() {
-				out = append(out, Event{"type": "run.cancelled", "message": "用户取消"})
-				return out
+				_ = push(Event{"type": "run.cancelled", "message": "用户取消"})
+				return nil
 			}
 			name := tc.Function.Name
 			args := tc.Function.Arguments
-			out = append(out, Event{
+			if err := push(Event{
 				"type":        "tool.call",
 				"tool_name":   name,
 				"tool_detail": truncate(args, 800),
 				"message":     "calling",
-			})
+			}); err != nil {
+				return err
+			}
 			result := l.reg.Execute(name, args)
-			out = append(out, Event{
+			if err := push(Event{
 				"type":      "run.progress",
 				"tool_name": name,
 				"message":   truncate(result, 1200),
-			})
+			}); err != nil {
+				return err
+			}
 			l.session.Messages = append(l.session.Messages, map[string]any{
 				"role":         "tool",
 				"tool_call_id": tc.ID,
@@ -178,9 +193,9 @@ func (l *Loop) RunTurnIter(ctx context.Context, userText string, cancel func() b
 		}
 	}
 	final := "已达到最大步数，请缩小任务或继续对话。"
-	out = append(out, Event{"type": "message.delta", "delta": final})
-	out = append(out, Event{"type": "message.done", "content": final})
-	return out
+	_ = push(Event{"type": "message.delta", "delta": final})
+	_ = push(Event{"type": "message.done", "content": final})
+	return nil
 }
 
 func (l *Loop) systemPrompt() string {

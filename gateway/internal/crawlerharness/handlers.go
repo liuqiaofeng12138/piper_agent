@@ -235,6 +235,16 @@ func (h *ToolHandlers) templateValidate(args map[string]any) string {
 				h.session.ValidatedTemplateIDs[tid] = struct{}{}
 				h.session.LastTemplateID = tid
 				h.session.PendingTemplate = doc
+				persisted := false
+				if h.cfg.Harness.AutoSaveTemplates {
+					if persistErr := h.persistTemplate(ctx, doc, tid); persistErr != nil {
+						return formatValidateRespWithPersist(resp, tid, persistErr.Error(), false)
+					}
+					persisted = true
+				}
+				if persisted {
+					return formatValidateRespWithPersist(resp, tid, "", true)
+				}
 			}
 			return formatValidateResp(resp, tid)
 		}
@@ -257,13 +267,44 @@ func formatValidateResp(resp interface {
 	GetOk() bool
 	GetDiagnostics() []*commonv1.Diagnostic
 }, tid string) string {
+	return formatValidateRespWithPersist(resp, tid, "", false)
+}
+
+func formatValidateRespWithPersist(resp interface {
+	GetOk() bool
+	GetDiagnostics() []*commonv1.Diagnostic
+}, tid, persistErr string, persisted bool) string {
 	diags := make([]map[string]string, 0)
 	for _, d := range resp.GetDiagnostics() {
 		diags = append(diags, map[string]string{"code": d.GetCode(), "path": d.GetPath(), "message": d.GetMessage()})
 	}
 	out := map[string]any{"ok": resp.GetOk(), "template_id": tid, "diagnostics": diags}
+	if persistErr != "" {
+		out["persist"] = map[string]string{"save_error": persistErr}
+	} else if persisted {
+		out["persist"] = map[string]string{"status": "upserted"}
+	}
 	b, _ := json.Marshal(out)
 	return string(b)
+}
+
+func (h *ToolHandlers) persistTemplate(ctx context.Context, doc map[string]any, tid string) error {
+	name := fmt.Sprint(doc["name"])
+	payload, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	_, err = h.client.UpsertTemplate(ctx, tid, name, payload)
+	return err
+}
+
+func normalizeProxyID(pid string) string {
+	pid = strings.TrimSpace(pid)
+	switch strings.ToLower(pid) {
+	case "", "none", "null", "<nil>", "direct", "直连":
+		return ""
+	}
+	return pid
 }
 
 func (h *ToolHandlers) paramFillerSuggest(args map[string]any) string {
@@ -338,9 +379,9 @@ func (h *ToolHandlers) runnerExecute(args map[string]any) string {
 			}
 		}
 	}
-	proxyID := fmt.Sprint(args["proxy_id"])
+	proxyID := normalizeProxyID(fmt.Sprint(args["proxy_id"]))
 	if proxyID == "" {
-		proxyID = h.session.SelectedProxyID
+		proxyID = normalizeProxyID(h.session.SelectedProxyID)
 	}
 	resp, err := h.client.RunTemplate(context.Background(), tid, h.session.SessionID, engine, proxyID, "", vars)
 	if err != nil {

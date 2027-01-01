@@ -2,6 +2,7 @@ package crawlerworker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"sync"
@@ -26,6 +27,8 @@ type Worker struct {
 type conversation struct {
 	loop *crawlerharness.Loop
 }
+
+var errStopStream = errors.New("stop stream")
 
 func New(cfgPath, repoRoot string, rt *embed.Services) (*Worker, error) {
 	if rt == nil {
@@ -96,17 +99,22 @@ func (w *Worker) Execute(
 	}
 
 	log.Printf("[crawler-inproc] execute start run=%s conv=%s", runID, convID)
-	events := loop.RunTurnIter(runCtx, req.GetUserMessage(), cancelled)
-	for _, ev := range events {
-		if onEvent != nil {
-			if err := onEvent(mapEvent(ev)); err != nil {
-				return err
-			}
+	err = loop.RunTurnIter(runCtx, req.GetUserMessage(), cancelled, func(ev crawlerharness.Event) error {
+		if onEvent == nil {
+			return nil
 		}
-		et, _ := ev["type"].(string)
-		if et == "run.cancelled" || et == "error" {
-			break
+		pb := mapEvent(ev)
+		if err := onEvent(pb); err != nil {
+			return err
 		}
+		switch pb.Type {
+		case "run.cancelled", "error":
+			return errStopStream
+		}
+		return nil
+	})
+	if err != nil && !errors.Is(err, errStopStream) {
+		return err
 	}
 	log.Printf("[crawler-inproc] execute end run=%s conv=%s", runID, convID)
 	return nil
