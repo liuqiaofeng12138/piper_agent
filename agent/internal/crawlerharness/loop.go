@@ -54,6 +54,9 @@ func NewLoop(ctx context.Context, cfg Config, session *mcp.ClientSession) (*Loop
 	return l, nil
 }
 
+// Model returns the configured model, including its default if omitted.
+func (l *Loop) Model() string { return l.model }
+
 // Turn passes model-selected tool calls through MCP and retains only completed turns.
 func (l *Loop) Turn(ctx context.Context, text string, progress io.Writer) (string, error) {
 	msgs := append(append([]openai.ChatCompletionMessage(nil), l.history...),
@@ -64,6 +67,9 @@ func (l *Loop) Turn(ctx context.Context, text string, progress io.Writer) (strin
 		})
 		if err != nil {
 			return "", fmt.Errorf("call model: %w", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
 		}
 		if len(resp.Choices) == 0 {
 			return "", fmt.Errorf("model did not return a response")
@@ -76,7 +82,9 @@ func (l *Loop) Turn(ctx context.Context, text string, progress io.Writer) (strin
 		}
 		for _, call := range msg.ToolCalls {
 			if progress != nil {
-				fmt.Fprintf(progress, "[MCP] %s\n", call.Function.Name)
+				if _, err := fmt.Fprintf(progress, "[MCP] %s\n", call.Function.Name); err != nil && ctx.Err() != nil {
+					return "", ctx.Err()
+				}
 			}
 			result, err := l.callTool(ctx, call.Function)
 			if err != nil {
@@ -86,6 +94,9 @@ func (l *Loop) Turn(ctx context.Context, text string, progress io.Writer) (strin
 				Role: openai.ChatMessageRoleTool, ToolCallID: call.ID, Content: result,
 			})
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	const limit = "已达到最大工具调用轮数，请缩小任务或继续对话。"
 	l.history = append(msgs, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleAssistant, Content: limit})

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -14,8 +15,11 @@ import (
 	"syscall"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/zeromicro/go-zero/core/logx"
+	"golang.org/x/term"
 
 	"piper_agent/agent/internal/crawlerharness"
+	"piper_agent/agent/internal/terminalui"
 )
 
 func main() {
@@ -33,7 +37,7 @@ func main() {
 
 func run(ctx context.Context, args []string, in io.ReadCloser, out io.WriteCloser, stderr io.Writer) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprintln(out, "Usage: piper chat [-f config] [prompt]\n       piper mcp [-f config]")
+		fmt.Fprintln(out, "Usage: piper chat [-f config] [--plain] [prompt]\n       piper mcp [-f config]")
 		return nil
 	}
 	mode := args[0]
@@ -43,6 +47,10 @@ func run(ctx context.Context, args []string, in io.ReadCloser, out io.WriteClose
 	flags := flag.NewFlagSet("piper "+mode, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	configPath := flags.String("f", os.Getenv("PIPER_CONFIG"), "path to unified config YAML")
+	var plain bool
+	if mode == "chat" {
+		flags.BoolVar(&plain, "plain", false, "use the line-based prompt instead of the full-screen interface")
+	}
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -94,6 +102,9 @@ func run(ctx context.Context, args []string, in io.ReadCloser, out io.WriteClose
 	if prompt := strings.TrimSpace(strings.Join(flags.Args(), " ")); prompt != "" {
 		return turn(prompt)
 	}
+	if !plain && isTerminal(in) && isTerminal(out) {
+		return fullScreenChat(ctx, in, out, loop)
+	}
 	fmt.Fprintln(stderr, "Piper 网页采集。输入 /exit 退出。")
 	stopRead := context.AfterFunc(ctx, func() { _ = in.Close() })
 	defer stopRead()
@@ -122,6 +133,31 @@ func run(ctx context.Context, args []string, in io.ReadCloser, out io.WriteClose
 		}
 	}
 	return ctx.Err()
+}
+
+func isTerminal(stream any) bool {
+	f, ok := stream.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+func fullScreenChat(ctx context.Context, in io.Reader, out io.Writer, loop *crawlerharness.Loop) error {
+	f, err := os.CreateTemp("", "piper-chat-*.log")
+	if err != nil {
+		return fmt.Errorf("open terminal session log: %w (use piper chat --plain for console logs)", err)
+	}
+	defer f.Close()
+	previousLog := log.Writer()
+	log.SetOutput(f)
+	defer log.SetOutput(previousLog)
+	previousEngineLog := logx.Reset()
+	logx.SetWriter(logx.NewWriter(f))
+	defer func() {
+		logx.Reset()
+		if previousEngineLog != nil {
+			logx.SetWriter(previousEngineLog)
+		}
+	}()
+	return terminalui.Run(ctx, in, out, loop.Turn, terminalui.Options{ModelName: loop.Model(), LogPath: f.Name()})
 }
 
 func locateConfig(path string) (string, error) {

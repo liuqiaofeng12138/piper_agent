@@ -27,7 +27,13 @@ go build -o .run/piper.exe ./agent/cmd/piper
 .\.run\piper.exe chat
 ```
 
-出现 `piper>` 后输入采集需求，按回车提交。输入 `/exit` 或 `/quit` 退出。第一次可输入「列出内置采集模版」：这会测试模型连接和 MCP 调用，不需要启动采集 Runtime。
+交互终端会打开全屏聊天界面：上方是可滚动的对话和 MCP 进度，底部是输入框和模型状态。第一次可输入「列出内置采集模版」：这会测试模型连接和 MCP 调用，不需要启动采集 Runtime。
+
+- `Enter` 提交；`Alt+Enter` 或 `Ctrl+J` 换行；`↑` / `↓` 在单行输入中浏览历史指令。
+- `PgUp` / `PgDn` 或鼠标滚轮浏览对话；`Esc` 停止当前对话。已经提交的采集任务可能仍会运行。
+- `/help` 查看快捷键；`/log` 显示本次运行日志路径；`/exit` 或 `/quit` 退出。
+
+若希望使用原来的行式界面，可运行 `.\.run\piper.exe chat --plain`。输入或输出被重定向时也会自动使用行式界面。
 
 也可以直接执行一条指令。`-f` 要写在提示词前面；不指定时使用 `PIPER_CONFIG` 环境变量，或默认的 `deploy/config/local.yaml`：
 
@@ -37,7 +43,7 @@ go build -o .run/piper.exe ./agent/cmd/piper
 
 ## 3. 操作示例：采集真实地震数据
 
-在 `piper>` 粘贴这句，按回车：
+在聊天输入框粘贴这句，按回车：
 
 ```text
 用 HTTP 采集 https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson 。参考内置 http_jsonpath 模版，从 features 数组提取地震 ID、地点、震级、发生时间和详情链接。请校验并实际执行采集，等待结束后读取结果，按发生时间降序展示 5 条，时间转换为北京时间。分别报告接口总记录数和实际采集条数；如果只采集了部分记录，不要把结果称为全量最新 5 条。

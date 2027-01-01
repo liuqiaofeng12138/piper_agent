@@ -181,7 +181,7 @@ func (a *Agent) executeToken(token map[string]any) {
 		token["update_time"] = time.Now().UnixMilli()
 		if a.es != nil && id != "" {
 			if err := a.es.Index(context.Background(), "token", id, token); err != nil {
-				fmt.Printf("persist completed token %s: %v\n", id, err)
+				log.Printf("persist completed token %s: %v", id, err)
 			}
 		}
 		if a.routeChild != nil {
