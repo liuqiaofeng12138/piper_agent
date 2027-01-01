@@ -12,7 +12,7 @@ if (-not (Test-Path deploy/config/local.yaml)) {
     Copy-Item deploy/config/local.yaml.example deploy/config/local.yaml
 }
 New-Item -ItemType Directory -Force .run | Out-Null
-go build -o .run/piper.exe ./agent/cmd/piper
+go build -o .run/piper.exe ./cmd/piper
 ```
 
 编辑 `deploy/config/local.yaml`：
@@ -58,7 +58,7 @@ go build -o .run/piper.exe ./agent/cmd/piper
 3. `runner_execute` 返回 `run_id` 和 `token_id`。`runner_wait_for_complete` 返回 `RUN_PHASE_SUCCEEDED` 表示运行成功，但不保证有结果。
 4. `runner_get_data` 用 `token_id` 读取实际提取的记录。以返回的记录内容和条数为准，而不是接口的 `metadata.count`。
 
-Piper 会话内可继续追问，例如「把刚才采到的记录按震级排序」。已保存的模版可以用 `list_templates` 查询；读历史结果时请保留 `token_id`。更多工具和调用顺序见 [Agent 文档](agent/README.md)。
+Piper 会话内可继续追问，例如「把刚才采到的记录按震级排序」。已保存的模版可以用 `list_templates` 查询；读历史结果时请保留 `token_id`。更多工具和调用顺序见 [MCP 工具文档](internal/crawlermcp/README.md)。
 
 ## 4. 接入外部 MCP 客户端
 
@@ -83,3 +83,15 @@ MCP 客户端会自行启动 `piper mcp`。它通过标准输入输出通信，�
 - **内置模版能列出，但真实采集失败**：前者不依赖外部存储。检查 `mock` 模式及 ES/S3 的地址和凭据，再看 `runner_wait_for_complete` 的终态和 `runner_get_data` 的输出。
 - **接口有几十条，但只采到少量记录**：检查模版是否固定选取了少数数组下标。运行成功不等于覆盖了整个数组。
 - **日志提示缺少 `piper-dashboard.json`**：这是 Grafana 仪表板提示；只要 Runtime 已就绪，它不会阻止采集。
+
+## 代码结构
+
+整个项目使用根目录的 `go.mod`，在根目录运行 `go test ./...` 即可测试全部组件。
+
+- `cmd/piper/`：CLI 命令入口和组件装配。
+- `internal/terminalui/`：全屏终端界面；`internal/agent/`：大模型对话与工具调用。
+- `internal/crawlermcp/`：MCP 工具注册、参数定义和采集模版示例。
+- `internal/config/`：本地 YAML 的路径解析和配置加载。
+- `internal/runtime/`：进程内运行管理、测试替身和 Protobuf 生成代码。
+- `engine/`：HTTP、Chrome、采集调度和数据持久化。旧 `engine/etc/db/` 数据路径不迁移。
+- `deploy/config/`：配置示例；`proto/` 和 `scripts/`：协议定义与生成脚本。

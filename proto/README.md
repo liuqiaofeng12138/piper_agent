@@ -18,7 +18,7 @@ proto/
 
 ## 生成代码
 
-- Go：`scripts/gen_proto.ps1` → `runtime/pkg/pb/`
+- Go：`scripts/gen_proto.ps1` → `internal/runtime/pb/`
 
 ## 约定
 

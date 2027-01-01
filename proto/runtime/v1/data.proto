@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package runtime.v1;
 
-option go_package = "piper_agent/runtime/pkg/pb/runtime/v1;runtimev1";
+option go_package = "piper_agent/internal/runtime/pb/runtime/v1;runtimev1";
 
 service RuntimeData {
   rpc GetTokenData(GetTokenDataRequest) returns (GetTokenDataResponse);

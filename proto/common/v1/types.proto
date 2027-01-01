@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package common.v1;
 
-option go_package = "piper_agent/runtime/pkg/pb/common/v1;commonv1";
+option go_package = "piper_agent/internal/runtime/pb/common/v1;commonv1";
 
 // TemplateDoc mirrors Piper meta `templates` row JSON (builder + procedures).
 message TemplateDoc {

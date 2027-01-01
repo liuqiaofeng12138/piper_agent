@@ -3,21 +3,21 @@ package svc
 import (
 	"sync/atomic"
 
-	"piper_go/internal/config"
-	"piper_go/pkg/cluster/model"
-	"piper_go/pkg/db/es"
-	"piper_go/pkg/db/meta"
-	"piper_go/pkg/distributor"
-	"piper_go/pkg/log"
-	"piper_go/pkg/notification"
-	"piper_go/pkg/persistence"
+	"piper_agent/engine/cluster/model"
+	"piper_agent/engine/db/es"
+	"piper_agent/engine/db/meta"
+	"piper_agent/engine/distributor"
+	"piper_agent/engine/internal/config"
+	"piper_agent/engine/log"
+	"piper_agent/engine/notification"
+	"piper_agent/engine/persistence"
 )
 
 type ServiceContext struct {
-	Config config.Config
-	Meta   *meta.Store
-	ES     *es.Client
-	Dist   *distributor.Engine
+	Config  config.Config
+	Meta    *meta.Store
+	ES      *es.Client
+	Dist    *distributor.Engine
 	Persist *persistence.Persister
 	LogES   *log.Appender
 	Notify  *notification.Service
@@ -45,4 +45,3 @@ func (s *ServiceContext) SetNode(n *model.NodeInfo) {
 func (s *ServiceContext) Node() *model.NodeInfo {
 	return s.node.Load()
 }
-
