@@ -14,7 +14,6 @@ import (
 	"piper_go/pkg/persistence"
 	"piper_go/pkg/tpl"
 	"piper_go/pkg/util"
-	"piper_go/pkg/websocket"
 
 	"github.com/chromedp/chromedp"
 )
@@ -30,12 +29,12 @@ type Agent struct {
 	cancel context.CancelFunc
 	mu     sync.Mutex
 
-	browserMu       sync.Mutex
-	browserCtx      context.Context
-	browserCancel   context.CancelFunc
-	browserStarted  bool
-	fallbackAlloc   context.Context
-	fallbackCancel  context.CancelFunc
+	browserMu      sync.Mutex
+	browserCtx     context.Context
+	browserCancel  context.CancelFunc
+	browserStarted bool
+	fallbackAlloc  context.Context
+	fallbackCancel context.CancelFunc
 
 	buildRunCtx func(*[]map[string]any) *tpl.RunContext
 	getTemplate func(string) map[string]any
@@ -184,10 +183,6 @@ func (a *Agent) executeToken(token map[string]any) {
 			if err := a.es.Index(context.Background(), "token", id, token); err != nil {
 				fmt.Printf("persist completed token %s: %v\n", id, err)
 			}
-		}
-		websocket.BroadcastToken(token)
-		if uid, _ := token["uid"].(string); uid != "" {
-			websocket.BroadcastMsg(uid, map[string]any{"type": "token_done", "token_id": id, "success": success})
 		}
 		if a.routeChild != nil {
 			for _, ch := range childTokens {

@@ -1,7 +1,5 @@
-# 复制为 local.yaml 后填写 llm.api_key（含密钥的 local.yaml 勿提交 Git）
+# 复制为 local.yaml。只有 piper chat 需要填写 llm.api_key；不要提交本地密钥。
 
-listen: ":50051"
-log_level: info
 max_concurrent_runs: 4
 mock: false
 relax_deps: true
@@ -47,27 +45,7 @@ engine:
     # 非 headless 时每次 Chrome 任务结束后多保留窗口的秒数（0=立即关闭）
     manualLoginWaitSeconds: 0
 
-gateway:
-  listen: ":8080"
-  chat_timeout_seconds: 600
-  max_request_body_bytes: 1048576
-  rate_limit_per_minute: 60
-  auth:
-    mode: login         # none | bearer | login
-    jwt_secret: piper-dev-jwt-secret
-    token_ttl_hours: 72
-    users:
-      - username: admin
-        password: password
-  session:
-    driver: sqlite
-    sqlite_path: "../../data/gateway.db"
-# 保留历史会话生成文件的下载路径（相对本 YAML 附近目录）
-artifacts:
-  dir: "../../data/artifacts"
-
 llm:
-  provider: openai
   model: gpt-4o
   api_key: ""
   # base_url: "https://api.deepseek.com"
@@ -76,8 +54,6 @@ harness:
   max_steps: 20
   require_validate_before_run: true
   max_runs_per_session: 10
-  audit_log: "../../logs/agent_audit.jsonl"
   site_probe_max_bytes: 65536
   site_probe_timeout_seconds: 25
   auto_save_templates: true
-  saved_templates_dir: "../../data/saved_templates"

@@ -2,7 +2,7 @@
 /runtime/piper-runtime.exe
 *.exe
 
-# Python（各子 Agent 独立 .venv，勿提交）
+# Legacy local Python environments and caches
 **/.venv/
 .venv/
 **/__pycache__/
@@ -13,14 +13,14 @@
 /deploy/config/local.yaml
 /logs/
 
-# Web
+# Legacy frontend build artifacts
 /web/node_modules/
 /web/dist/
 
-# Gateway session DB
+# Local crawler data, including old session DBs
 /data/
 
-# 一键启动脚本的运行产物（编译产物 / 日志 / PID）
+# Local CLI builds and old run artifacts
 /.run/
 
 # Piper engine 本地运行时状态（Chrome/HTTP Agent、meta SQLite）

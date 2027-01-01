@@ -1,0 +1,72 @@
+[
+  {
+    "name": "site_probe",
+    "description": "Fetch an HTTP(S) page or API and report status, final URL, content type and body preview.",
+    "inputSchema": {"type":"object","properties":{"url":{"type":"string","minLength":1},"max_body_bytes":{"type":"integer","minimum":1,"maximum":1048576},"timeout_seconds":{"type":"number","minimum":0.001,"maximum":120}},"required":["url"]}
+  },
+  {
+    "name": "search_similar_templates",
+    "description": "Search the built-in crawler example templates by keyword. An empty query lists examples.",
+    "inputSchema": {"type":"object","properties":{"query":{"type":"string"},"top_k":{"type":"integer","minimum":1,"maximum":100}},"required":["query"]}
+  },
+  {
+    "name": "load_shared_example_template",
+    "description": "Load a built-in template by ID, filename stem or basename. Use it as a structural reference for the target site.",
+    "inputSchema": {"type":"object","properties":{"example_id":{"type":"string","minLength":1},"filename":{"type":"string","minLength":1}},"anyOf":[{"required":["example_id"]},{"required":["filename"]}]}
+  },
+  {
+    "name": "list_templates",
+    "description": "List saved templates from Piper Runtime; optionally filter by a search query.",
+    "inputSchema": {"type":"object","properties":{"query":{"type":"string"},"page":{"type":"integer","minimum":1},"size":{"type":"integer","minimum":1,"maximum":100}}}
+  },
+  {
+    "name": "get_template",
+    "description": "Read the full JSON of a saved Piper template.",
+    "inputSchema": {"type":"object","properties":{"template_id":{"type":"string","minLength":1}},"required":["template_id"]}
+  },
+  {
+    "name": "template_author_validate",
+    "description": "Validate full template JSON or a saved template ID via Runtime. New templates are saved automatically if configured.",
+    "inputSchema": {"type":"object","properties":{"template_json":{"type":"string","minLength":1},"template_id":{"type":"string","minLength":1},"vars":{"type":"object","additionalProperties":{"type":"string"}}},"anyOf":[{"required":["template_json"]},{"required":["template_id"]}]}
+  },
+  {
+    "name": "template_author_save",
+    "description": "Validate and explicitly upsert a full template to Piper Runtime.",
+    "inputSchema": {"type":"object","properties":{"template_json":{"type":"string","minLength":1},"template_id":{"type":"string","minLength":1},"vars":{"type":"object","additionalProperties":{"type":"string"}}},"required":["template_json"]}
+  },
+  {
+    "name": "param_filler_suggest",
+    "description": "Extract a likely URL variable from natural-language input.",
+    "inputSchema": {"type":"object","properties":{"user_text":{"type":"string","minLength":1}},"required":["user_text"]}
+  },
+  {
+    "name": "list_proxies",
+    "description": "List configured Piper proxies, optionally filtering by status.",
+    "inputSchema": {"type":"object","properties":{"status":{"type":"string"},"size":{"type":"integer","minimum":1,"maximum":100}}}
+  },
+  {
+    "name": "select_proxy",
+    "description": "Select a configured proxy for subsequent calls in this MCP session. Pass direct to clear the selection.",
+    "inputSchema": {"type":"object","properties":{"proxy_id":{"type":"string","minLength":1}},"required":["proxy_id"]}
+  },
+  {
+    "name": "runner_execute",
+    "description": "Start a validated template and return its run ID and token ID. Defaults to the last validated template in this session.",
+    "inputSchema": {"type":"object","properties":{"template_id":{"type":"string","minLength":1},"vars":{"type":"object","additionalProperties":{"type":"string"}},"engine":{"type":"string","enum":["http","chrome","auto"]},"proxy_id":{"type":"string"}}}
+  },
+  {
+    "name": "runner_wait_for_complete",
+    "description": "Wait for a run to reach a terminal state. Defaults to the last run in this session.",
+    "inputSchema": {"type":"object","properties":{"run_id":{"type":"string","minLength":1}}}
+  },
+  {
+    "name": "runner_get_data",
+    "description": "Fetch structured results for a token. Defaults to the last token in this session.",
+    "inputSchema": {"type":"object","properties":{"token_id":{"type":"string","minLength":1}}}
+  },
+  {
+    "name": "runner_cancel",
+    "description": "Request cancellation by run ID; already queued engine work may still complete.",
+    "inputSchema": {"type":"object","properties":{"run_id":{"type":"string","minLength":1}},"required":["run_id"]}
+  }
+]

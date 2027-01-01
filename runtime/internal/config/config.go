@@ -9,19 +9,13 @@ import (
 )
 
 type Config struct {
-	Listen            string `yaml:"listen"`
-	LogLevel          string `yaml:"log_level"`
-	MaxConcurrentRuns int    `yaml:"max_concurrent_runs"`
-	Mock              bool   `yaml:"mock"`
-	RelaxDeps         bool   `yaml:"relax_deps"`
-	SkipStorageWait   bool   `yaml:"skip_storage_wait"`
+	MaxConcurrentRuns int  `yaml:"max_concurrent_runs"`
+	Mock              bool `yaml:"mock"`
+	RelaxDeps         bool `yaml:"relax_deps"`
+	SkipStorageWait   bool `yaml:"skip_storage_wait"`
 
 	ConfigPath string `yaml:"-"`
 	engineYAML []byte `yaml:"-"`
-}
-
-func DefaultConfigPath() string {
-	return filepath.Join("..", "deploy", "config", "local.yaml")
 }
 
 func (c *Config) EngineYAML() []byte {
@@ -30,8 +24,6 @@ func (c *Config) EngineYAML() []byte {
 
 func Load(path string) (*Config, error) {
 	cfg := &Config{
-		Listen:            ":50051",
-		LogLevel:          "info",
 		MaxConcurrentRuns: 4,
 		Mock:              false,
 		RelaxDeps:         true,
@@ -49,12 +41,6 @@ func Load(path string) (*Config, error) {
 	var doc map[string]any
 	if err := yaml.Unmarshal(b, &doc); err != nil {
 		return nil, err
-	}
-	if v, ok := doc["listen"].(string); ok && v != "" {
-		cfg.Listen = v
-	}
-	if v, ok := doc["log_level"].(string); ok && v != "" {
-		cfg.LogLevel = v
 	}
 	if v, ok := intFromYAML(doc["max_concurrent_runs"]); ok && v > 0 {
 		cfg.MaxConcurrentRuns = v

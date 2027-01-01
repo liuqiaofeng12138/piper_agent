@@ -8,12 +8,11 @@ import (
 
 	"piper_go/pkg/db/es"
 	"piper_go/pkg/util"
-	"piper_go/pkg/websocket"
 )
 
 const ESIndex = "notification"
 
-// Service persists notifications to ES and broadcasts on /msg (Java Notification.save).
+// Service persists notifications to ES.
 type Service struct {
 	es      *es.Client
 	instID  string
@@ -28,7 +27,7 @@ func (s *Service) Enabled() bool {
 	return s != nil && s.enabled
 }
 
-func (s *Service) SaveAndBroadcast(ctx context.Context, doc map[string]any) {
+func (s *Service) Save(ctx context.Context, doc map[string]any) {
 	if s == nil || s.es == nil || !s.enabled {
 		return
 	}
@@ -52,7 +51,6 @@ func (s *Service) SaveAndBroadcast(ctx context.Context, doc map[string]any) {
 		doc["id"] = id
 	}
 	_ = s.es.Index(ctx, ESIndex, id, doc)
-	websocket.BroadcastAll(doc)
 }
 
 func (s *Service) FromLog(ctx context.Context, logDoc map[string]any) {
@@ -72,7 +70,7 @@ func (s *Service) FromLog(ctx context.Context, logDoc map[string]any) {
 	if id == "" {
 		id = util.MD5Hex(s.instID + "::Node::" + msg)
 	}
-	s.SaveAndBroadcast(ctx, map[string]any{
+	s.Save(ctx, map[string]any{
 		"id":       id,
 		"type":     "Node",
 		"priority": priority,

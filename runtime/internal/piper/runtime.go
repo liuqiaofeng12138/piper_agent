@@ -39,6 +39,7 @@ type runRecord struct {
 	startUT      int64
 	events       []*runtimev1.RunEvent
 	done         chan struct{}
+	cancelWatch  context.CancelFunc
 	phase        commonv1.RunPhase
 	lastProgress time.Time
 }
@@ -160,11 +161,12 @@ func (r *Runtime) RunTemplate(ctx context.Context, req *runtimev1.RunTemplateReq
 		r.mu.Lock()
 		if existing, ok := r.idempotency[req.GetIdempotencyKey()]; ok {
 			rec := r.runs[existing]
-			r.mu.Unlock()
 			if rec != nil {
+				status := r.statusFromRecord(rec)
+				r.mu.Unlock()
 				return &runtimev1.RunTemplateResponse{
 					RunId:  existing,
-					Status: r.statusFromRecord(rec),
+					Status: status,
 				}, nil
 			}
 		}
@@ -193,15 +195,18 @@ func (r *Runtime) RunTemplate(ctx context.Context, req *runtimev1.RunTemplateReq
 	if doc, err := r.exec.GetToken(ctx, tokenID); err == nil && doc != nil {
 		startUT = int64(jsonNumber(doc["update_time"]))
 	}
+	watchCtx, cancelWatch := context.WithCancel(context.Background())
 	rec := &runRecord{
-		tokenID:   tokenID,
-		sessionID: req.GetSessionId(),
-		startUT:   startUT,
-		done:      make(chan struct{}),
-		phase:     commonv1.RunPhase_RUN_PHASE_RUNNING,
+		tokenID:     tokenID,
+		sessionID:   req.GetSessionId(),
+		startUT:     startUT,
+		done:        make(chan struct{}),
+		cancelWatch: cancelWatch,
+		phase:       commonv1.RunPhase_RUN_PHASE_RUNNING,
 	}
+	queued := r.statusFromRecord(rec)
 	rec.events = append(rec.events, &runtimev1.RunEvent{
-		Status:  r.statusFromRecord(rec),
+		Status:  queued,
 		Message: "token queued",
 	})
 
@@ -213,15 +218,16 @@ func (r *Runtime) RunTemplate(ctx context.Context, req *runtimev1.RunTemplateReq
 	r.activeRuns++
 	r.mu.Unlock()
 
-	go r.watchToken(context.Background(), rec)
+	go r.watchToken(watchCtx, rec)
 
 	return &runtimev1.RunTemplateResponse{
 		RunId:  runID,
-		Status: r.statusFromRecord(rec),
+		Status: queued,
 	}, nil
 }
 
 func (r *Runtime) watchToken(ctx context.Context, rec *runRecord) {
+	defer rec.cancelWatch()
 	defer func() {
 		r.mu.Lock()
 		r.activeRuns--
@@ -236,12 +242,10 @@ func (r *Runtime) watchToken(ctx context.Context, rec *runRecord) {
 	for {
 		select {
 		case <-ctx.Done():
-			rec.phase = commonv1.RunPhase_RUN_PHASE_CANCELLED
-			r.appendEvent(rec, "cancelled")
+			r.finishRun(rec, commonv1.RunPhase_RUN_PHASE_CANCELLED, "cancelled")
 			return
 		case <-deadline:
-			rec.phase = commonv1.RunPhase_RUN_PHASE_FAILED
-			r.appendEvent(rec, "watch deadline exceeded")
+			r.finishRun(rec, commonv1.RunPhase_RUN_PHASE_FAILED, "watch deadline exceeded")
 			return
 		case <-ticker.C:
 			doc, err := r.exec.GetToken(ctx, rec.tokenID)
@@ -266,11 +270,9 @@ func (r *Runtime) watchToken(ctx context.Context, rec *runRecord) {
 			}
 			ok, _ := doc["success"].(bool)
 			if ok {
-				rec.phase = commonv1.RunPhase_RUN_PHASE_SUCCEEDED
-				r.appendEvent(rec, "token succeeded")
+				r.finishRun(rec, commonv1.RunPhase_RUN_PHASE_SUCCEEDED, "token succeeded")
 			} else {
-				rec.phase = commonv1.RunPhase_RUN_PHASE_FAILED
-				r.appendEvent(rec, "token finished without success")
+				r.finishRun(rec, commonv1.RunPhase_RUN_PHASE_FAILED, "token finished without success")
 			}
 			return
 		}
@@ -280,6 +282,21 @@ func (r *Runtime) watchToken(ctx context.Context, rec *runRecord) {
 func (r *Runtime) appendEvent(rec *runRecord, msg string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if rec.phase == commonv1.RunPhase_RUN_PHASE_RUNNING {
+		r.appendEventLocked(rec, msg)
+	}
+}
+
+func (r *Runtime) finishRun(rec *runRecord, phase commonv1.RunPhase, msg string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if rec.phase == commonv1.RunPhase_RUN_PHASE_RUNNING {
+		rec.phase = phase
+		r.appendEventLocked(rec, msg)
+	}
+}
+
+func (r *Runtime) appendEventLocked(rec *runRecord, msg string) {
 	rec.events = append(rec.events, &runtimev1.RunEvent{
 		Status:  r.statusFromRecord(rec),
 		Message: msg,
@@ -296,8 +313,8 @@ func (r *Runtime) CancelRun(_ context.Context, req *runtimev1.CancelRunRequest) 
 	if !ok {
 		return nil, status.Error(codes.NotFound, "run not found")
 	}
-	rec.phase = commonv1.RunPhase_RUN_PHASE_CANCELLED
-	r.appendEvent(rec, "cancel requested (token may still complete in piper_go queue)")
+	r.finishRun(rec, commonv1.RunPhase_RUN_PHASE_CANCELLED, "cancel requested (token may still complete in piper_go queue)")
+	rec.cancelWatch()
 	return &runtimev1.CancelRunResponse{}, nil
 }
 

@@ -18,7 +18,6 @@ import (
 	"piper_go/pkg/persistence"
 	"piper_go/pkg/piperfunc"
 	"piper_go/pkg/tpl"
-	"piper_go/pkg/websocket"
 )
 
 const (
@@ -136,18 +135,6 @@ func (e *Engine) execute(token map[string]any) {
 			if err := e.es.Index(context.Background(), ESIndexToken, id, token); err != nil {
 				log.Printf("persist completed token %s: %v", id, err)
 			}
-		}
-		websocket.BroadcastToken(token)
-		if behavior, _ := token["behavior"].(string); behavior == "TEST" {
-			websocket.BroadcastAll(map[string]any{
-				"type":        "Template",
-				"msg":         "Template test finished",
-				"create_time": time.Now().UnixMilli(),
-				"ref_obj":     token,
-			})
-		}
-		if uid, _ := token["uid"].(string); uid != "" {
-			websocket.BroadcastMsg(uid, map[string]any{"type": "token_done", "token_id": id, "success": success})
 		}
 		if len(childTokens) > 0 {
 			for _, child := range childTokens {

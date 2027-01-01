@@ -19,20 +19,20 @@ type Runtime struct {
 	runtimev1.UnimplementedRuntimeTemplateServer
 	runtimev1.UnimplementedRuntimeExecuteServer
 
-	mu              sync.Mutex
-	validated       map[string]struct{}
-	templates       map[string]*commonv1.TemplateDoc
-	runs            map[string]*runRecord
-	idempotency     map[string]string
-	maxConcurrent   int
-	activeRuns      int
+	mu            sync.Mutex
+	validated     map[string]struct{}
+	templates     map[string]*commonv1.TemplateDoc
+	runs          map[string]*runRecord
+	idempotency   map[string]string
+	maxConcurrent int
+	activeRuns    int
 }
 
 type runRecord struct {
-	status  *commonv1.RunStatus
-	events  []*runtimev1.RunEvent
-	done    chan struct{}
-	cancel  context.CancelFunc
+	status *commonv1.RunStatus
+	events []*runtimev1.RunEvent
+	done   chan struct{}
+	cancel context.CancelFunc
 }
 
 func NewRuntime(maxConcurrent int) *Runtime {
@@ -123,9 +123,10 @@ func (r *Runtime) RunTemplate(ctx context.Context, req *runtimev1.RunTemplateReq
 		r.mu.Lock()
 		if existing, ok := r.idempotency[req.GetIdempotencyKey()]; ok {
 			rec := r.runs[existing]
-			r.mu.Unlock()
 			if rec != nil {
-				return &runtimev1.RunTemplateResponse{RunId: existing, Status: cloneStatus(rec.status)}, nil
+				st := cloneStatus(rec.status)
+				r.mu.Unlock()
+				return &runtimev1.RunTemplateResponse{RunId: existing, Status: st}, nil
 			}
 		}
 		r.mu.Unlock()
@@ -160,13 +161,14 @@ func (r *Runtime) RunTemplate(ctx context.Context, req *runtimev1.RunTemplateReq
 		r.idempotency[req.GetIdempotencyKey()] = runID
 	}
 	r.activeRuns++
+	queued := cloneStatus(st)
 	r.mu.Unlock()
 
 	go r.simulateRun(runCtx, rec)
 
 	return &runtimev1.RunTemplateResponse{
 		RunId:  runID,
-		Status: cloneStatus(st),
+		Status: queued,
 	}, nil
 }
 
@@ -179,6 +181,8 @@ func (r *Runtime) simulateRun(ctx context.Context, rec *runRecord) {
 	}()
 
 	appendEvent := func(phase commonv1.RunPhase, msg string) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
 		rec.status.Phase = phase
 		rec.events = append(rec.events, &runtimev1.RunEvent{
 			Status:  cloneStatus(rec.status),
@@ -189,10 +193,7 @@ func (r *Runtime) simulateRun(ctx context.Context, rec *runRecord) {
 	appendEvent(commonv1.RunPhase_RUN_PHASE_RUNNING, "mock: queued on distributor")
 	select {
 	case <-ctx.Done():
-		rec.status.Phase = commonv1.RunPhase_RUN_PHASE_CANCELLED
-		rec.events = append(rec.events, &runtimev1.RunEvent{
-			Status: cloneStatus(rec.status), Message: "cancelled",
-		})
+		appendEvent(commonv1.RunPhase_RUN_PHASE_CANCELLED, "cancelled")
 		return
 	case <-time.After(300 * time.Millisecond):
 	}
@@ -200,15 +201,12 @@ func (r *Runtime) simulateRun(ctx context.Context, rec *runRecord) {
 	appendEvent(commonv1.RunPhase_RUN_PHASE_RUNNING, fmt.Sprintf("mock: executing engine=%q", "http"))
 	select {
 	case <-ctx.Done():
-		rec.status.Phase = commonv1.RunPhase_RUN_PHASE_CANCELLED
+		appendEvent(commonv1.RunPhase_RUN_PHASE_CANCELLED, "cancelled")
 		return
 	case <-time.After(400 * time.Millisecond):
 	}
 
-	rec.status.Phase = commonv1.RunPhase_RUN_PHASE_SUCCEEDED
-	rec.events = append(rec.events, &runtimev1.RunEvent{
-		Status: cloneStatus(rec.status), Message: "mock: persisted 3 docs",
-	})
+	appendEvent(commonv1.RunPhase_RUN_PHASE_SUCCEEDED, "mock: persisted 3 docs")
 }
 
 func (r *Runtime) CancelRun(_ context.Context, req *runtimev1.CancelRunRequest) (*runtimev1.CancelRunResponse, error) {
