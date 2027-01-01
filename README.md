@@ -35,7 +35,19 @@
 - **Harness（Python）**：会话状态 + LLM + ToolRegistry，把自然语言变成结构化 Run 请求。
 - **Runtime（Go）**：校验模版、调度 Token、管理 Proxy/Chrome Agent、写 ES/S3。
 
-## Web 对话（推荐一键后端）
+## 一键启动（推荐）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1
+```
+
+脚本会自动完成：环境自检 → 缺失时创建各 Agent 的 `.venv` → 启动 NL2SQL 的 PostgreSQL 容器 → 增量编译并启动 `piper-serve`（内嵌 Runtime + Go web_crawler + 全部 Python Worker + 网关）→ 等待健康检查通过 → 启动 Vite 前端 → 打开浏览器。前台运行，`Ctrl+C` 停止全部进程；加 `-Detach` 则后台运行。
+
+停止：`powershell -ExecutionPolicy Bypass -File scripts\stop-all.ps1`
+
+其余参数（`-SkipWeb` / `-SkipBackend` / `-SkipDocker` / `-Rebuild` 等）见 [scripts/README.md](scripts/README.md)。
+
+## 手动启动
 
 **先为各 Python 子 Agent 创建独立虚拟环境**（每个含 `pyproject.toml` 的项目一个 `.venv`）：
 
